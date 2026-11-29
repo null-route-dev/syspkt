@@ -14,7 +14,7 @@ def _positive_float(s):
     try:
         v = float(s)
     except ValueError:
-        raise argparse.ArgumentTypeError("bad timeout value: %s" % s)
+        raise argparse.ArgumentTypeError(f"bad timeout value: {s}")
     if v <= 0:
         raise argparse.ArgumentTypeError("timeout must be positive")
     return v
@@ -64,7 +64,7 @@ class Logger:
 
     def log(self, msg):
         if self.verbose and not self.json_out:
-            sys.stderr.write("[%7.3f] %s\n" % (time.time() - self.start, msg))
+            sys.stderr.write(f"[{time.time() - self.start:7.3f}] {msg}\n")
             sys.stderr.flush()
 
     def emit(self, obj):
@@ -88,10 +88,10 @@ def _validate_iface(iface):
     try:
         sock.bind((iface, 0))
     except OSError as e:
-        sys.stderr.write("cannot use interface %r: %s\n" % (iface, e))
+        sys.stderr.write(f"cannot use interface {iface!r}: {e}\n")
         try:
             names = sorted(os.listdir("/sys/class/net"))
-            sys.stderr.write("available interfaces: %s\n" % ", ".join(names))
+            sys.stderr.write(f"available interfaces: {', '.join(names)}\n")
         except OSError:
             pass
         sys.exit(1)
@@ -145,7 +145,7 @@ def _pkill_old_servers(logger):
             timeout=5,
         )
     except (FileNotFoundError, subprocess.TimeoutExpired) as e:
-        logger.log("pkill skipped: %s" % e)
+        logger.log(f"pkill skipped: {e}")
 
 
 def _remove_log_file(log, logger):
@@ -154,7 +154,7 @@ def _remove_log_file(log, logger):
         if os.path.exists(log):
             os.remove(log)
     except OSError as e:
-        logger.log("remove failed: %s" % e)
+        logger.log(f"remove failed: {e}")
 
 
 def _spawn_server(srv_code, logger):
@@ -164,14 +164,14 @@ def _spawn_server(srv_code, logger):
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    logger.log("server pid=%d" % srv.pid)
+    logger.log(f"server pid={srv.pid}")
     time.sleep(.5)
-    logger.log("server warm-up done, poll=%r" % srv.poll())
+    logger.log(f"server warm-up done, poll={srv.poll()!r}")
     return srv
 
 
 def _open_raw_socket(iface, logger):
-    logger.log("binding raw socket on %s" % iface)
+    logger.log(f"binding raw socket on {iface}")
     sn = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
     if iface and iface not in ("any", "*"):
         sn.bind((iface, 0))
@@ -180,7 +180,7 @@ def _open_raw_socket(iface, logger):
         sn.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32 * 1024 * 1024)
         logger.log("SO_RCVBUF set to 32MB")
     except OSError as e:
-        logger.log("SO_RCVBUF failed: %s" % e)
+        logger.log(f"SO_RCVBUF failed: {e}")
     return sn
 
 
@@ -205,7 +205,7 @@ def _stop_capture(cap_thread, stop_capture, sn, pkts, port, stats, logger):
             sn.close()
         except OSError:
             pass
-    logger.log("captured %d packets on port %d (raw reads: %d)" % (len(pkts), port, stats["reads"]))
+    logger.log(f"captured {len(pkts)} packets on port {port} (raw reads: {stats['reads']})")
 
 
 def _spawn_strace(log, cli_code, logger):
@@ -217,20 +217,20 @@ def _spawn_strace(log, cli_code, logger):
         ],
     )
     st_start = time.time()
-    logger.log("strace pid=%d" % st.pid)
+    logger.log(f"strace pid={st.pid}")
     return st, st_start
 
 
 def _wait_strace(st, st_start, timeout, logger):
-    logger.log("waiting for strace (timeout=%r)" % timeout)
+    logger.log(f"waiting for strace (timeout={timeout!r})")
     while True:
         try:
             st.wait(timeout=0.5)
-            logger.log("strace finished rc=%d after %.2fs" % (st.returncode, time.time() - st_start))
+            logger.log(f"strace finished rc={st.returncode} after {time.time() - st_start:.2f}s")
             return False
         except subprocess.TimeoutExpired:
             elapsed = time.time() - st_start
-            logger.log("strace still running, t=%.1fs" % elapsed)
+            logger.log(f"strace still running, t={elapsed:.1f}s")
             if timeout is not None and elapsed > timeout:
                 logger.log("timeout exceeded, killing strace")
                 _kill_proc(st)
@@ -329,7 +329,7 @@ def _poll_proc_net_tcp(logger, duration=1.5, timeout_at=None):
         except (FileNotFoundError, OSError):
             pass
         if i % 10 == 0:
-            logger.log("  poll %d, %d conns" % (i, len(conns)))
+            logger.log(f"  poll {i}, {len(conns)} conns")
         if timeout_at is not None and time.time() > timeout_at:
             return conns, True
         time.sleep(.05)
@@ -374,10 +374,10 @@ def _flags(fl):
 
 
 def _h2ip(hex_ip, hex_port):
-    return "%d.%d.%d.%d:%d" % (
-        int(hex_ip[6:8], 16), int(hex_ip[4:6], 16),
-        int(hex_ip[2:4], 16), int(hex_ip[0:2], 16),
-        int(hex_port, 16),
+    return (
+        f"{int(hex_ip[6:8], 16)}.{int(hex_ip[4:6], 16)}."
+        f"{int(hex_ip[2:4], 16)}.{int(hex_ip[0:2], 16)}:"
+        f"{int(hex_port, 16)}"
     )
 
 
@@ -396,21 +396,17 @@ def _emit_packet(sq, pl, off, fl, p, lport, rport, logger):
     fs = _flags(fl)
     fs_s = "-".join(fs) if fs else "NONE"
     if pl == 0:
-        logger.text("  %s ->" % fs_s, lport, "->", rport, "seq", sq, flush=True)
+        logger.text(f"  {fs_s} ->", lport, "->", rport, "seq", sq, flush=True)
     else:
         logger.text(
-            "  %s ->" % fs_s, lport, "->", rport,
+            f"  {fs_s} ->", lport, "->", rport,
             "seq", sq, "payload", pl, repr(p[off:off + pl]),
             flush=True,
         )
     logger.emit({
         "type": "packet",
-        "src": "%d.%d.%d.%d:%d" % (
-            int(p[26]), int(p[27]), int(p[28]), int(p[29]), lport,
-        ),
-        "dst": "%d.%d.%d.%d:%d" % (
-            int(p[30]), int(p[31]), int(p[32]), int(p[33]), rport,
-        ),
+        "src": f"{int(p[26])}.{int(p[27])}.{int(p[28])}.{int(p[29])}:{lport}",
+        "dst": f"{int(p[30])}.{int(p[31])}.{int(p[32])}.{int(p[33])}:{rport}",
         "seq": sq,
         "flags": fs,
         "payload_len": pl,
@@ -425,7 +421,7 @@ def _match(sends, conns, parsed, logger):
         logger.text("sendto", nb, "bytes", flush=True)
         info = _parse_conn(conns, ino)
         if info is None:
-            logger.log("inode %s not in conns, skipped" % ino)
+            logger.log(f"inode {ino} not in conns, skipped")
             logger.emit({"type": "sendto", "bytes": nb, "matched": False})
             continue
         ls, rs, lport, rport = info
@@ -465,8 +461,8 @@ def main(argv=None):
     log = "/tmp/t.log"
 
     logger.log("verbose on")
-    logger.log("json=%r verbose=%r timeout=%r iface=%r" % (logger.json_out, logger.verbose, timeout, iface))
-    logger.log("host=%s port=%d msg=%r" % (host, port, msg))
+    logger.log(f"json={logger.json_out!r} verbose={logger.verbose!r} timeout={timeout!r} iface={iface!r}")
+    logger.log(f"host={host} port={port} msg={msg!r}")
 
     _validate_iface(iface)
 
@@ -500,7 +496,7 @@ def main(argv=None):
         conns, timed_out = _poll_proc_net_tcp(logger, duration=1.5, timeout_at=timeout_at)
         if timed_out:
             logger.log("timeout during polling, killing strace")
-        logger.log("collected %d conns" % len(conns))
+        logger.log(f"collected {len(conns)} conns")
 
         if timed_out:
             _kill_proc(st)
@@ -513,18 +509,18 @@ def main(argv=None):
         sn = None
 
         if timed_out:
-            logger.text("timeout after %.1fs" % timeout, flush=True)
+            logger.text(f"timeout after {timeout:.1f}s", flush=True)
             logger.emit({"type": "timeout", "after": timeout})
             return 124
 
         parsed = _parse_captured(pkts, port)
-        logger.log("parsed %d unique packets" % len(parsed))
+        logger.log(f"parsed {len(parsed)} unique packets")
 
         sends = _parse_strace_log(log)
-        logger.log("read %d send() calls" % len(sends))
+        logger.log(f"read {len(sends)} send() calls")
 
         matched = _match(sends, conns, parsed, logger)
-        logger.log("matched %d sendto calls" % matched)
+        logger.log(f"matched {matched} sendto calls")
 
         if matched == 0:
             logger.log("no match, exit 1")
@@ -537,7 +533,7 @@ def main(argv=None):
         return 130
 
     except Exception as e:
-        sys.stderr.write("error: %s: %s\n" % (type(e).__name__, e))
+        sys.stderr.write(f"error: {type(e).__name__}: {e}\n")
         return 1
 
     finally:
