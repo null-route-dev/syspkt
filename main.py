@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import signal
 import sys
 import re
 import socket
@@ -446,7 +447,16 @@ def _match(sends, conns, parsed, logger):
     return matched
 
 
+def _on_signal(signum, frame):
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise KeyboardInterrupt
+
+
 def main(argv=None):
+    signal.signal(signal.SIGINT, _on_signal)
+    signal.signal(signal.SIGTERM, _on_signal)
+
     logger = Logger()
 
     args = _parse_argv(sys.argv[1:] if argv is None else argv)
