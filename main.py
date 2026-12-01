@@ -164,24 +164,36 @@ def _spawn_server(srv_code, logger):
         [sys.executable, "-c", srv_code],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        start_new_session=True,
     )
-    logger.log(f"server pid={srv.pid}")
-    time.sleep(.5)
-    logger.log(f"server warm-up done, poll={srv.poll()!r}")
+    try:
+        logger.log(f"server pid={srv.pid}")
+        time.sleep(.5)
+        logger.log(f"server warm-up done, poll={srv.poll()!r}")
+    except BaseException:
+        _kill_proc(srv)
+        raise
     return srv
 
 
 def _open_raw_socket(iface, logger):
     logger.log(f"binding raw socket on {iface}")
     sn = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
-    if iface and iface not in ("any", "*"):
-        sn.bind((iface, 0))
-    sn.settimeout(.1)
     try:
-        sn.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32 * 1024 * 1024)
-        logger.log("SO_RCVBUF set to 32MB")
-    except OSError as e:
-        logger.log(f"SO_RCVBUF failed: {e}")
+        if iface and iface not in ("any", "*"):
+            sn.bind((iface, 0))
+        sn.settimeout(.1)
+        try:
+            sn.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32 * 1024 * 1024)
+            logger.log("SO_RCVBUF set to 32MB")
+        except OSError as e:
+            logger.log(f"SO_RCVBUF failed: {e}")
+    except BaseException:
+        try:
+            sn.close()
+        except OSError:
+            pass
+        raise
     return sn
 
 
@@ -216,9 +228,14 @@ def _spawn_strace(log, cli_code, logger):
             "strace", "-f", "-y", "-e", "trace=%network",
             "-o", log, sys.executable, "-c", cli_code,
         ],
+        start_new_session=True,
     )
-    st_start = time.time()
-    logger.log(f"strace pid={st.pid}")
+    try:
+        st_start = time.time()
+        logger.log(f"strace pid={st.pid}")
+    except BaseException:
+        _kill_proc(st)
+        raise
     return st, st_start
 
 
