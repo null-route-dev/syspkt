@@ -51,6 +51,10 @@ def _parse_argv(argv):
         help="output JSONL",
     )
     p.add_argument(
+        "--stats", action="store_true",
+        help="print summary line at the end",
+    )
+    p.add_argument(
         "-v", "--verbose", action="store_true",
         help="verbose progress",
     )
@@ -485,6 +489,7 @@ def main(argv=None):
     msg = args.msg.encode()
     iface = args.iface
     timeout = args.timeout
+    stats_flag = args.stats
     log = "/tmp/t.log"
 
     logger.log("verbose on")
@@ -549,6 +554,15 @@ def main(argv=None):
         matched = _match(sends, conns, parsed, logger)
         logger.log(f"matched {matched} sendto calls")
 
+        if stats_flag and not logger.json_out:
+            tx = sum(1 for item in parsed if item[1] == port)
+            rx = sum(1 for item in parsed if item[0] == port)
+            logger.text(
+                f"stats: {len(sends)} syscalls, {matched} matched, "
+                f"{len(parsed)} packets ({tx} tx, {rx} rx)",
+                flush=True,
+            )
+
         if matched == 0:
             logger.log("no match, exit 1")
             return 1
@@ -558,11 +572,9 @@ def main(argv=None):
         logger.text("\ninterrupted", flush=True)
         logger.emit({"type": "interrupted"})
         return 130
-
     except Exception as e:
         sys.stderr.write(f"error: {type(e).__name__}: {e}\n")
         return 1
-
     finally:
         _cleanup(
             st=st,
