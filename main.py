@@ -55,6 +55,10 @@ def _parse_argv(argv):
         help="print summary line at the end",
     )
     p.add_argument(
+        "--keep-log", action="store_true",
+        help="keep /tmp/t.log after run",
+    )
+    p.add_argument(
         "-v", "--verbose", action="store_true",
         help="verbose progress",
     )
@@ -117,7 +121,7 @@ def _kill_proc(proc):
         pass
 
 
-def _cleanup(*, st, srv, sn, cap_thread, stop_capture, log, logger):
+def _cleanup(*, st, srv, sn, cap_thread, stop_capture, log, logger, keep_log=False):
     logger.log("entering finally")
     stop_capture.set()
     if cap_thread is not None:
@@ -129,11 +133,17 @@ def _cleanup(*, st, srv, sn, cap_thread, stop_capture, log, logger):
             sn.close()
         except OSError:
             pass
-    try:
+    if keep_log:
         if os.path.exists(log):
-            os.remove(log)
-    except OSError:
-        pass
+            logger.log(f"log kept at {log}")
+            logger.text(f"log: {log}", flush=True)
+            logger.emit({"type": "log", "path": log})
+    else:
+        try:
+            if os.path.exists(log):
+                os.remove(log)
+        except OSError:
+            pass
     logger.log("cleanup done")
 
 
@@ -490,10 +500,11 @@ def main(argv=None):
     iface = args.iface
     timeout = args.timeout
     stats_flag = args.stats
+    keep_log = args.keep_log
     log = "/tmp/t.log"
 
     logger.log("verbose on")
-    logger.log(f"json={logger.json_out!r} verbose={logger.verbose!r} timeout={timeout!r} iface={iface!r}")
+    logger.log(f"json={logger.json_out!r} verbose={logger.verbose!r} timeout={timeout!r} iface={iface!r} keep_log={keep_log!r}")
     logger.log(f"host={host} port={port} msg={msg!r}")
 
     _validate_iface(iface)
@@ -584,6 +595,7 @@ def main(argv=None):
             stop_capture=stop_capture,
             log=log,
             logger=logger,
+            keep_log=keep_log,
         )
 
 
