@@ -47,6 +47,10 @@ def _parse_argv(argv):
         help="max seconds to trace",
     )
     p.add_argument(
+        "--log-file", default="/tmp/t.log",
+        help="strace log path (default: /tmp/t.log)",
+    )
+    p.add_argument(
         "--json", action="store_true",
         help="output JSONL",
     )
@@ -56,7 +60,7 @@ def _parse_argv(argv):
     )
     p.add_argument(
         "--keep-log", action="store_true",
-        help="keep /tmp/t.log after run",
+        help="keep strace log after run",
     )
     p.add_argument(
         "-v", "--verbose", action="store_true",
@@ -499,13 +503,13 @@ def main(argv=None):
     msg = args.msg.encode()
     iface = args.iface
     timeout = args.timeout
+    log = args.log_file
     stats_flag = args.stats
     keep_log = args.keep_log
-    log = "/tmp/t.log"
 
     logger.log("verbose on")
     logger.log(f"json={logger.json_out!r} verbose={logger.verbose!r} timeout={timeout!r} iface={iface!r} keep_log={keep_log!r}")
-    logger.log(f"host={host} port={port} msg={msg!r}")
+    logger.log(f"host={host} port={port} msg={msg!r} log={log!r}")
 
     _validate_iface(iface)
 
