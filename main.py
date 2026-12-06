@@ -63,6 +63,10 @@ def _parse_argv(argv):
         help="keep strace log after run",
     )
     p.add_argument(
+        "--print-code", action="store_true",
+        help="print generated srv/cli code and exit",
+    )
+    p.add_argument(
         "-v", "--verbose", action="store_true",
         help="verbose progress",
     )
@@ -506,15 +510,25 @@ def main(argv=None):
     log = args.log_file
     stats_flag = args.stats
     keep_log = args.keep_log
+    print_code = args.print_code
 
     logger.log("verbose on")
-    logger.log(f"json={logger.json_out!r} verbose={logger.verbose!r} timeout={timeout!r} iface={iface!r} keep_log={keep_log!r}")
+    logger.log(f"json={logger.json_out!r} verbose={logger.verbose!r} timeout={timeout!r} iface={iface!r} keep_log={keep_log!r} print_code={print_code!r}")
     logger.log(f"host={host} port={port} msg={msg!r} log={log!r}")
-
-    _validate_iface(iface)
 
     srv_code = _build_srv_code(host, port)
     cli_code = _build_cli_code(host, port, msg.hex())
+
+    if print_code:
+        if logger.json_out:
+            logger.emit({"type": "srv_code", "value": srv_code})
+            logger.emit({"type": "cli_code", "value": cli_code})
+        else:
+            logger.text("srv: " + srv_code, flush=True)
+            logger.text("cli: " + cli_code, flush=True)
+        return 0
+
+    _validate_iface(iface)
 
     logger.text("start", flush=True)
 
