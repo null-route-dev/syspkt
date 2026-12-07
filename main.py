@@ -21,6 +21,16 @@ def _positive_float(s):
     return v
 
 
+def _positive_int(s):
+    try:
+        v = int(s)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"bad repeat value: {s}")
+    if v <= 0:
+        raise argparse.ArgumentTypeError("repeat must be positive")
+    return v
+
+
 def _parse_argv(argv):
     p = argparse.ArgumentParser(
         prog="syspkt",
@@ -64,7 +74,11 @@ def _parse_argv(argv):
     )
     p.add_argument(
         "--print-code", action="store_true",
-        help="print generated srv/cli code and exit",
+        help="print generated srv/cli snippets and exit",
+    )
+    p.add_argument(
+        "--repeat", type=_positive_int, default=1,
+        help="run N times (default: 1)",
     )
     p.add_argument(
         "-v", "--verbose", action="store_true",
@@ -492,43 +506,22 @@ def _on_signal(signum, frame):
     raise KeyboardInterrupt
 
 
-def main(argv=None):
-    signal.signal(signal.SIGINT, _on_signal)
-    signal.signal(signal.SIGTERM, _on_signal)
+def _log_path_for_iter(base, i, total):
+    if total <= 1:
+        return base
+    root, ext = os.path.splitext(base)
+    return f"{root}-{i}{ext}"
 
-    logger = Logger()
 
-    args = _parse_argv(sys.argv[1:] if argv is None else argv)
-    logger.verbose = args.verbose
-    logger.json_out = args.json
-
-    host = args.host
-    port = args.port
-    msg = args.msg.encode()
-    iface = args.iface
-    timeout = args.timeout
-    log = args.log_file
-    stats_flag = args.stats
-    keep_log = args.keep_log
-    print_code = args.print_code
-
+def _run_once(*, host, port, msg, iface, timeout, log, stats_flag, keep_log, logger):
     logger.log("verbose on")
-    logger.log(f"json={logger.json_out!r} verbose={logger.verbose!r} timeout={timeout!r} iface={iface!r} keep_log={keep_log!r} print_code={print_code!r}")
+    logger.log(f"json={logger.json_out!r} verbose={logger.verbose!r} timeout={timeout!r} iface={iface!r} keep_log={keep_log!r}")
     logger.log(f"host={host} port={port} msg={msg!r} log={log!r}")
+
+    _validate_iface(iface)
 
     srv_code = _build_srv_code(host, port)
     cli_code = _build_cli_code(host, port, msg.hex())
-
-    if print_code:
-        if logger.json_out:
-            logger.emit({"type": "srv_code", "value": srv_code})
-            logger.emit({"type": "cli_code", "value": cli_code})
-        else:
-            logger.text("srv: " + srv_code, flush=True)
-            logger.text("cli: " + cli_code, flush=True)
-        return 0
-
-    _validate_iface(iface)
 
     logger.text("start", flush=True)
 
@@ -615,6 +608,65 @@ def main(argv=None):
             logger=logger,
             keep_log=keep_log,
         )
+
+
+def main(argv=None):
+    signal.signal(signal.SIGINT, _on_signal)
+    signal.signal(signal.SIGTERM, _on_signal)
+
+    logger = Logger()
+
+    args = _parse_argv(sys.argv[1:] if argv is None else argv)
+    logger.verbose = args.verbose
+    logger.json_out = args.json
+
+    host = args.host
+    port = args.port
+    msg = args.msg.encode()
+    iface = args.iface
+    timeout = args.timeout
+    log = args.log_file
+    stats_flag = args.stats
+    keep_log = args.keep_log
+    print_code = args.print_code
+    repeat = args.repeat
+
+    if print_code:
+        srv_code = _build_srv_code(host, port)
+        cli_code = _build_cli_code(host, port, msg.hex())
+        if logger.json_out:
+            logger.emit({"type": "srv_code", "value": srv_code})
+            logger.emit({"type": "cli_code", "value": cli_code})
+        else:
+            logger.text("srv: " + srv_code, flush=True)
+            logger.text("cli: " + cli_code, flush=True)
+        return 0
+
+    codes = []
+    for i in range(repeat):
+        logger.start = time.time()
+        log_i = _log_path_for_iter(log, i, repeat)
+        rc = _run_once(
+            host=host,
+            port=port,
+            msg=msg,
+            iface=iface,
+            timeout=timeout,
+            log=log_i,
+            stats_flag=stats_flag,
+            keep_log=keep_log,
+            logger=logger,
+        )
+        codes.append(rc)
+        if rc == 130:
+            break
+
+    if repeat > 1 and not logger.json_out:
+        ok = sum(1 for c in codes if c == 0)
+        failed = len(codes) - ok
+        logger.text(f"repeat: {len(codes)} runs, {ok} ok, {failed} failed", flush=True)
+
+    return max(codes) if codes else 0
 
 
 if __name__ == "__main__":
