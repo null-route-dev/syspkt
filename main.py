@@ -80,6 +80,15 @@ def _parse_argv(argv):
         "--repeat", type=_positive_int, default=1,
         help="run N times (default: 1)",
     )
+    grp = p.add_mutually_exclusive_group()
+    grp.add_argument(
+        "--only-data", action="store_true",
+        help="show only data packets (pl > 0)",
+    )
+    grp.add_argument(
+        "--only-ctrl", action="store_true",
+        help="show only control packets (pl == 0)",
+    )
     p.add_argument(
         "-v", "--verbose", action="store_true",
         help="verbose progress",
@@ -468,7 +477,7 @@ def _emit_packet(sq, pl, off, fl, p, lport, rport, logger):
     })
 
 
-def _match(sends, conns, parsed, logger):
+def _match(sends, conns, parsed, logger, show_mode=None):
     matched = 0
     printed_inodes = set()
     for ino, nb in sends:
@@ -489,6 +498,10 @@ def _match(sends, conns, parsed, logger):
         if ino not in printed_inodes:
             printed_inodes.add(ino)
             for sq, pl, off, fl, p in events:
+                if show_mode == "data" and pl == 0:
+                    continue
+                if show_mode == "ctrl" and pl > 0:
+                    continue
                 _emit_packet(sq, pl, off, fl, p, lport, rport, logger)
         hit = False
         for sq, pl, off, fl, p in events:
@@ -513,9 +526,9 @@ def _log_path_for_iter(base, i, total):
     return f"{root}-{i}{ext}"
 
 
-def _run_once(*, host, port, msg, iface, timeout, log, stats_flag, keep_log, logger):
+def _run_once(*, host, port, msg, iface, timeout, log, stats_flag, keep_log, show_mode, logger):
     logger.log("verbose on")
-    logger.log(f"json={logger.json_out!r} verbose={logger.verbose!r} timeout={timeout!r} iface={iface!r} keep_log={keep_log!r}")
+    logger.log(f"json={logger.json_out!r} verbose={logger.verbose!r} timeout={timeout!r} iface={iface!r} keep_log={keep_log!r} show_mode={show_mode!r}")
     logger.log(f"host={host} port={port} msg={msg!r} log={log!r}")
 
     _validate_iface(iface)
@@ -573,7 +586,7 @@ def _run_once(*, host, port, msg, iface, timeout, log, stats_flag, keep_log, log
         sends = _parse_strace_log(log)
         logger.log(f"read {len(sends)} send() calls")
 
-        matched = _match(sends, conns, parsed, logger)
+        matched = _match(sends, conns, parsed, logger, show_mode=show_mode)
         logger.log(f"matched {matched} sendto calls")
 
         if stats_flag and not logger.json_out:
@@ -630,6 +643,7 @@ def main(argv=None):
     keep_log = args.keep_log
     print_code = args.print_code
     repeat = args.repeat
+    show_mode = "data" if args.only_data else "ctrl" if args.only_ctrl else None
 
     if print_code:
         srv_code = _build_srv_code(host, port)
@@ -655,6 +669,7 @@ def main(argv=None):
             log=log_i,
             stats_flag=stats_flag,
             keep_log=keep_log,
+            show_mode=show_mode,
             logger=logger,
         )
         codes.append(rc)
