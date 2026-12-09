@@ -139,6 +139,14 @@ def _validate_iface(iface):
         sock.close()
 
 
+def _validate_log_dir(log):
+    log_dir = os.path.dirname(os.path.abspath(log))
+    if not os.path.isdir(log_dir):
+        sys.stderr.write(f"log dir does not exist: {log_dir}\n")
+        return False
+    return True
+
+
 def _kill_proc(proc):
     if proc is None:
         return
@@ -532,6 +540,9 @@ def _run_once(*, host, port, msg, iface, timeout, log, stats_flag, keep_log, sho
     logger.log(f"host={host} port={port} msg={msg!r} log={log!r}")
 
     _validate_iface(iface)
+
+    if not _validate_log_dir(log):
+        return 1
 
     srv_code = _build_srv_code(host, port)
     cli_code = _build_cli_code(host, port, msg.hex())
