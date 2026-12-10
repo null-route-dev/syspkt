@@ -61,6 +61,10 @@ def _parse_argv(argv):
         help="strace log path (default: /tmp/t.log)",
     )
     p.add_argument(
+        "--pcap", default=None,
+        help="write captured packets to pcap file",
+    )
+    p.add_argument(
         "--json", action="store_true",
         help="output JSONL",
     )
@@ -139,10 +143,10 @@ def _validate_iface(iface):
         sock.close()
 
 
-def _validate_log_dir(log):
-    log_dir = os.path.dirname(os.path.abspath(log))
-    if not os.path.isdir(log_dir):
-        sys.stderr.write(f"log dir does not exist: {log_dir}\n")
+def _validate_parent_dir(path):
+    parent = os.path.dirname(os.path.abspath(path))
+    if not os.path.isdir(parent):
+        sys.stderr.write(f"dir does not exist: {parent}\n")
         return False
     return True
 
@@ -356,7 +360,7 @@ def _parse_packet(data):
 def _parse_captured(pkts, port):
     seen = set()
     parsed = []
-    for data in pkts:
+    for ts, data in pkts:
         info = _parse_packet(data)
         if info is None:
             continue
@@ -423,8 +427,21 @@ def _capture(sock, port, out, stats, stop):
         sp, dp = info[0], info[1]
         if port not in (sp, dp):
             continue
-        out.append(data)
+        out.append((time.time(), data))
         stats["matched"] += 1
+
+
+def _write_pcap(path, pkts):
+    with open(path, "wb") as f:
+        f.write(struct.pack("<IHHiIII", 0xa1b2c3d4, 2, 4, 0, 0, 65535, 1))
+        for ts, data in pkts:
+            sec = int(ts)
+            usec = int((ts - sec) * 1_000_000)
+            if usec >= 1_000_000:
+                sec += 1
+                usec -= 1_000_000
+            f.write(struct.pack("<IIII", sec, usec, len(data), len(data)))
+            f.write(data)
 
 
 def _flags(fl):
@@ -534,14 +551,16 @@ def _log_path_for_iter(base, i, total):
     return f"{root}-{i}{ext}"
 
 
-def _run_once(*, host, port, msg, iface, timeout, log, stats_flag, keep_log, show_mode, logger):
+def _run_once(*, host, port, msg, iface, timeout, log, pcap, stats_flag, keep_log, show_mode, logger):
     logger.log("verbose on")
     logger.log(f"json={logger.json_out!r} verbose={logger.verbose!r} timeout={timeout!r} iface={iface!r} keep_log={keep_log!r} show_mode={show_mode!r}")
-    logger.log(f"host={host} port={port} msg={msg!r} log={log!r}")
+    logger.log(f"host={host} port={port} msg={msg!r} log={log!r} pcap={pcap!r}")
 
     _validate_iface(iface)
 
-    if not _validate_log_dir(log):
+    if not _validate_parent_dir(log):
+        return 1
+    if pcap and not _validate_parent_dir(pcap):
         return 1
 
     srv_code = _build_srv_code(host, port)
@@ -585,6 +604,15 @@ def _run_once(*, host, port, msg, iface, timeout, log, stats_flag, keep_log, sho
         _stop_capture(cap_thread, stop_capture, sn, pkts, port, stats, logger)
         cap_thread = None
         sn = None
+
+        if pcap:
+            try:
+                _write_pcap(pcap, pkts)
+                logger.log(f"wrote pcap to {pcap} ({len(pkts)} packets)")
+                logger.text(f"pcap: {pcap} ({len(pkts)} packets)", flush=True)
+                logger.emit({"type": "pcap", "path": pcap, "packets": len(pkts)})
+            except OSError as e:
+                sys.stderr.write(f"pcap write failed: {e}\n")
 
         if timed_out:
             logger.text(f"timeout after {timeout:.1f}s", flush=True)
@@ -650,6 +678,7 @@ def main(argv=None):
     iface = args.iface
     timeout = args.timeout
     log = args.log_file
+    pcap = args.pcap
     stats_flag = args.stats
     keep_log = args.keep_log
     print_code = args.print_code
@@ -671,6 +700,7 @@ def main(argv=None):
     for i in range(repeat):
         logger.start = time.time()
         log_i = _log_path_for_iter(log, i, repeat)
+        pcap_i = _log_path_for_iter(pcap, i, repeat) if pcap else None
         rc = _run_once(
             host=host,
             port=port,
@@ -678,6 +708,7 @@ def main(argv=None):
             iface=iface,
             timeout=timeout,
             log=log_i,
+            pcap=pcap_i,
             stats_flag=stats_flag,
             keep_log=keep_log,
             show_mode=show_mode,
