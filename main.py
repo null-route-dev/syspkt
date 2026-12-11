@@ -1,4 +1,5 @@
 import argparse
+import csv
 import json
 import os
 import signal
@@ -64,9 +65,14 @@ def _parse_argv(argv):
         "--pcap", default=None,
         help="write captured packets to pcap file",
     )
-    p.add_argument(
+    fmt = p.add_mutually_exclusive_group()
+    fmt.add_argument(
         "--json", action="store_true",
         help="output JSONL",
+    )
+    fmt.add_argument(
+        "--csv", action="store_true",
+        help="output CSV (one row per event)",
     )
     p.add_argument(
         "--stats", action="store_true",
@@ -105,9 +111,11 @@ class Logger:
         self.start = time.time()
         self.verbose = False
         self.json_out = False
+        self.csv_out = False
+        self._csv_writer = None
 
     def log(self, msg):
-        if self.verbose and not self.json_out:
+        if self.verbose and not self.json_out and not self.csv_out:
             sys.stderr.write(f"[{time.time() - self.start:7.3f}] {msg}\n")
             sys.stderr.flush()
 
@@ -115,10 +123,51 @@ class Logger:
         if self.json_out:
             sys.stdout.write(json.dumps(obj) + "\n")
             sys.stdout.flush()
+        elif self.csv_out:
+            self._emit_csv(obj)
 
     def text(self, *args, **kwargs):
-        if not self.json_out:
+        if not self.json_out and not self.csv_out:
             print(*args, **kwargs)
+
+    def init_csv(self):
+        self._csv_writer = csv.writer(sys.stdout, lineterminator="\n")
+        self._csv_writer.writerow(
+            ["type", "src", "dst", "seq", "flags", "payload_len", "payload"]
+        )
+        sys.stdout.flush()
+
+    def _emit_csv(self, obj):
+        if self._csv_writer is None:
+            return
+        t = obj.get("type")
+        if t == "conn":
+            self._csv_writer.writerow(["conn", obj["src"], obj["dst"], "", "", "", ""])
+        elif t == "packet":
+            flags = "-".join(obj["flags"]) if obj["flags"] else ""
+            self._csv_writer.writerow([
+                "packet", obj["src"], obj["dst"], obj["seq"],
+                flags, obj["payload_len"], obj["payload"],
+            ])
+        elif t == "sendto":
+            self._csv_writer.writerow([
+                "sendto", "", "", "", "",
+                obj["bytes"],
+                "true" if obj["matched"] else "false",
+            ])
+        elif t == "log":
+            self._csv_writer.writerow(["log", obj["path"], "", "", "", "", ""])
+        elif t == "pcap":
+            self._csv_writer.writerow(["pcap", obj["path"], "", obj["packets"], "", "", ""])
+        elif t == "timeout":
+            self._csv_writer.writerow(["timeout", "", "", "", "", obj["after"], ""])
+        elif t == "interrupted":
+            self._csv_writer.writerow(["interrupted", "", "", "", "", "", ""])
+        elif t == "srv_code":
+            self._csv_writer.writerow(["srv_code", obj["value"], "", "", "", "", ""])
+        elif t == "cli_code":
+            self._csv_writer.writerow(["cli_code", obj["value"], "", "", "", "", ""])
+        sys.stdout.flush()
 
 
 def _validate_iface(iface):
@@ -553,7 +602,7 @@ def _log_path_for_iter(base, i, total):
 
 def _run_once(*, host, port, msg, iface, timeout, log, pcap, stats_flag, keep_log, show_mode, logger):
     logger.log("verbose on")
-    logger.log(f"json={logger.json_out!r} verbose={logger.verbose!r} timeout={timeout!r} iface={iface!r} keep_log={keep_log!r} show_mode={show_mode!r}")
+    logger.log(f"json={logger.json_out!r} csv={logger.csv_out!r} verbose={logger.verbose!r} timeout={timeout!r} iface={iface!r} keep_log={keep_log!r} show_mode={show_mode!r}")
     logger.log(f"host={host} port={port} msg={msg!r} log={log!r} pcap={pcap!r}")
 
     _validate_iface(iface)
@@ -628,7 +677,7 @@ def _run_once(*, host, port, msg, iface, timeout, log, pcap, stats_flag, keep_lo
         matched = _match(sends, conns, parsed, logger, show_mode=show_mode)
         logger.log(f"matched {matched} sendto calls")
 
-        if stats_flag and not logger.json_out:
+        if stats_flag and not logger.json_out and not logger.csv_out:
             tx = sum(1 for item in parsed if item[1] == port)
             rx = sum(1 for item in parsed if item[0] == port)
             logger.text(
@@ -671,6 +720,10 @@ def main(argv=None):
     args = _parse_argv(sys.argv[1:] if argv is None else argv)
     logger.verbose = args.verbose
     logger.json_out = args.json
+    logger.csv_out = args.csv
+
+    if logger.csv_out:
+        logger.init_csv()
 
     host = args.host
     port = args.port
@@ -718,7 +771,7 @@ def main(argv=None):
         if rc == 130:
             break
 
-    if repeat > 1 and not logger.json_out:
+    if repeat > 1 and not logger.json_out and not logger.csv_out:
         ok = sum(1 for c in codes if c == 0)
         failed = len(codes) - ok
         logger.text(f"repeat: {len(codes)} runs, {ok} ok, {failed} failed", flush=True)
