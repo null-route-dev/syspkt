@@ -31,7 +31,7 @@ taken from the wire.
 ## Requirements
 
 - Linux
-- Python 3.8+
+- Python 3.7+
 - `strace` installed (`apt install strace`)
 - root or `CAP_NET_RAW` + `CAP_NET_ADMIN`
 
@@ -61,9 +61,37 @@ JSONL output (one object per line, for pipes):
 
     sudo python3 main.py --json | jq
 
+CSV output (one row per event, for Excel/Sheets):
+
+    sudo python3 main.py --csv > run.csv
+
 Summary line at the end:
 
     sudo python3 main.py --stats
+
+Save captured packets to a pcap file (open in Wireshark/tshark):
+
+    sudo python3 main.py --pcap /tmp/run.pcap
+
+Keep the strace log after the run:
+
+    sudo python3 main.py --keep-log
+    sudo python3 main.py --keep-log --log-file /tmp/my.log
+
+Print generated srv/cli snippets (no root required):
+
+    python3 main.py --print-code
+    python3 main.py --print-code 127.0.0.1 8080 hi
+
+Run N times in a row (for leak/stress testing):
+
+    sudo python3 main.py --repeat 5
+    sudo python3 main.py --repeat 5 --stats
+
+Show only data or only control packets:
+
+    sudo python3 main.py --only-data
+    sudo python3 main.py --only-ctrl
 
 Capture on a different interface:
 
@@ -76,21 +104,32 @@ Cap trace duration:
 
 ## Options
 
-    usage: syspkt [-h] [--iface IFACE] [--timeout TIMEOUT] [--json]
-                  [--stats] [-v] [host] [port] [msg]
+    usage: syspkt [-h] [--iface IFACE] [--timeout TIMEOUT]
+                  [--log-file LOG_FILE] [--pcap PCAP] [--json | --csv]
+                  [--stats] [--keep-log] [--print-code]
+                  [--repeat REPEAT] [--only-data | --only-ctrl] [-v]
+                  [host] [port] [msg]
 
     positional arguments:
-      host               host to connect to (default: 127.0.0.1)
-      port               port to connect to (default: 9999)
-      msg                message to send (default: hello)
+      host                 host to connect to (default: 127.0.0.1)
+      port                 port to connect to (default: 9999)
+      msg                  message to send (default: hello)
 
     options:
-      -h, --help         show this help message and exit
-      --iface IFACE      interface to capture on, or 'any' (default: lo)
-      --timeout TIMEOUT  max seconds to trace
-      --json             output JSONL
-      --stats            print summary line at the end
-      -v, --verbose      verbose progress
+      -h, --help           show this help message and exit
+      --iface IFACE        interface to capture on, or 'any' (default: lo)
+      --timeout TIMEOUT    max seconds to trace
+      --log-file LOG_FILE  strace log path (default: /tmp/t.log)
+      --pcap PCAP          write captured packets to pcap file
+      --json               output JSONL
+      --csv                output CSV (one row per event)
+      --stats              print summary line at the end
+      --keep-log           keep strace log after run
+      --print-code         print generated srv/cli snippets and exit
+      --repeat REPEAT      run N times (default: 1)
+      --only-data          show only data packets (pl > 0)
+      --only-ctrl          show only control packets (pl == 0)
+      -v, --verbose        verbose progress
 
 ## Example output
 
@@ -129,6 +168,17 @@ With `--json`:
     {"type": "packet", "src": "127.0.0.1:51142", "dst": "127.0.0.1:9999", "seq": 197187440, "flags": ["RST", "ACK"], "payload_len": 0, "payload": ""}
     {"type": "sendto", "bytes": 5, "matched": true}
 
+With `--csv`:
+
+    $ sudo python3 main.py --csv
+    type,src,dst,seq,flags,payload_len,payload
+    conn,127.0.0.1:53008,127.0.0.1:9999,,,,
+    packet,127.0.0.1:53008,127.0.0.1:9999,4216988898,SYN,0,
+    packet,127.0.0.1:53008,127.0.0.1:9999,4216988899,ACK,0,
+    packet,127.0.0.1:53008,127.0.0.1:9999,4216988899,PSH-ACK,5,hello
+    packet,127.0.0.1:53008,127.0.0.1:9999,4216988904,RST-ACK,0,
+    sendto,,,,,5,true
+
 Verbose mode:
 
     $ sudo python3 main.py -v
@@ -160,8 +210,24 @@ Verbose mode:
 
     0    at least one sendto() matched a packet
     1    nothing matched
+    2    bad CLI arguments (argparse)
     124  timeout (--timeout)
     130  interrupted (Ctrl+C, SIGTERM)
+
+## Testing
+
+    sudo ./signals.sh
+
+Runs four signal-handling scenarios (startup, polling, trace, SIGINT)
+and verifies that no orphan processes or log files remain. Requires
+root and `strace`. Expected output:
+
+    PASS: SIGTERM during startup
+    PASS: SIGTERM during polling
+    PASS: SIGTERM during trace
+    PASS: SIGINT during polling
+
+    === 4/4 passed, 0 failed ===
 
 ## Limitations
 
@@ -170,6 +236,7 @@ Verbose mode:
   deduplicated (by `(src, dst, seq, len)`).
 - TCP over IPv4 only.
 - The client is hardcoded to a single `send()` after `sleep(1)`.
+  Multiple messages are not supported yet.
 - The server is a dumb echo that reads once and closes.
 - Multiple concurrent connections on the same port are not separated.
 - Requires elevated privileges for the raw socket.
