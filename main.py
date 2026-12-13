@@ -83,6 +83,10 @@ def _parse_argv(argv):
         help="keep strace log after run",
     )
     p.add_argument(
+        "--no-pkill", action="store_true",
+        help="skip pkill of stale servers (for parallel runs)",
+    )
+    p.add_argument(
         "--print-code", action="store_true",
         help="print generated srv/cli snippets and exit",
     )
@@ -600,9 +604,9 @@ def _log_path_for_iter(base, i, total):
     return f"{root}-{i}{ext}"
 
 
-def _run_once(*, host, port, msg, iface, timeout, log, pcap, stats_flag, keep_log, show_mode, logger):
+def _run_once(*, host, port, msg, iface, timeout, log, pcap, stats_flag, keep_log, no_pkill, show_mode, logger):
     logger.log("verbose on")
-    logger.log(f"json={logger.json_out!r} csv={logger.csv_out!r} verbose={logger.verbose!r} timeout={timeout!r} iface={iface!r} keep_log={keep_log!r} show_mode={show_mode!r}")
+    logger.log(f"json={logger.json_out!r} csv={logger.csv_out!r} verbose={logger.verbose!r} timeout={timeout!r} iface={iface!r} keep_log={keep_log!r} no_pkill={no_pkill!r} show_mode={show_mode!r}")
     logger.log(f"host={host} port={port} msg={msg!r} log={log!r} pcap={pcap!r}")
 
     _validate_iface(iface)
@@ -617,7 +621,11 @@ def _run_once(*, host, port, msg, iface, timeout, log, pcap, stats_flag, keep_lo
 
     logger.text("start", flush=True)
 
-    _pkill_old_servers(logger)
+    if not no_pkill:
+        _pkill_old_servers(logger)
+    else:
+        logger.log("skipping pkill (--no-pkill)")
+
     _remove_log_file(log, logger)
 
     srv = None
@@ -734,6 +742,7 @@ def main(argv=None):
     pcap = args.pcap
     stats_flag = args.stats
     keep_log = args.keep_log
+    no_pkill = args.no_pkill
     print_code = args.print_code
     repeat = args.repeat
     show_mode = "data" if args.only_data else "ctrl" if args.only_ctrl else None
@@ -764,6 +773,7 @@ def main(argv=None):
             pcap=pcap_i,
             stats_flag=stats_flag,
             keep_log=keep_log,
+            no_pkill=no_pkill,
             show_mode=show_mode,
             logger=logger,
         )
