@@ -102,11 +102,20 @@ Cap trace duration:
 
     sudo python3 main.py --timeout 0.3
 
+Run in parallel on different ports:
+
+    sudo python3 main.py --no-pkill --keep-log --log-file /tmp/a.log 127.0.0.1 9999 hello &
+    sudo python3 main.py --no-pkill --keep-log --log-file /tmp/b.log 127.0.0.1 8080 world &
+    wait
+
+Without `--no-pkill`, each run does `pkill -f` for stale servers
+before starting, which kills the other run's server.
+
 ## Options
 
     usage: syspkt [-h] [--iface IFACE] [--timeout TIMEOUT]
                   [--log-file LOG_FILE] [--pcap PCAP] [--json | --csv]
-                  [--stats] [--keep-log] [--print-code]
+                  [--stats] [--keep-log] [--no-pkill] [--print-code]
                   [--repeat REPEAT] [--only-data | --only-ctrl] [-v]
                   [host] [port] [msg]
 
@@ -125,6 +134,7 @@ Cap trace duration:
       --csv                output CSV (one row per event)
       --stats              print summary line at the end
       --keep-log           keep strace log after run
+      --no-pkill           skip pkill of stale servers (for parallel runs)
       --print-code         print generated srv/cli snippets and exit
       --repeat REPEAT      run N times (default: 1)
       --only-data          show only data packets (pl > 0)
@@ -182,11 +192,11 @@ With `--csv`:
 Verbose mode:
 
     $ sudo python3 main.py -v
-    [  0.003] verbose on
-    [  0.003] json=False verbose=True timeout=None iface='lo'
-    [  0.003] host=127.0.0.1 port=9999 msg=b'hello'
+    [  0.000] verbose on
+    [  0.000] json=False csv=False verbose=True timeout=None iface='lo' keep_log=False no_pkill=False show_mode=None
+    [  0.000] host=127.0.0.1 port=9999 msg=b'hello' log='/tmp/t.log' pcap=None
     start
-    [  0.026] pkill old servers
+    [  0.024] pkill old servers
     [  0.044] removing old log
     [  0.044] spawning server
     [  0.045] server pid=540102
@@ -236,9 +246,10 @@ root and `strace`. Expected output:
   deduplicated (by `(src, dst, seq, len)`).
 - TCP over IPv4 only.
 - The client is hardcoded to a single `send()` after `sleep(1)`.
-  Multiple messages are not supported yet.
+  Multiple messages are not supported.
 - The server is a dumb echo that reads once and closes.
 - Multiple concurrent connections on the same port are not separated.
+- Parallel runs on different ports require `--no-pkill` (see Usage).
 - Requires elevated privileges for the raw socket.
 
 ## Contributing
